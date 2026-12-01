@@ -186,7 +186,11 @@ footer{background:var(--bg2);overflow:hidden;padding:clamp(50px,6vw,80px) max(6v
 .search input{width:100%;font:16px Outfit;padding:12px 16px;border-radius:99px;border:1px solid #ddd;background:#f7f7f7;color:#111}
 .chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-top:10px}
 .chips button{flex:none;border:1px solid #ddd;background:#fff;color:#111;border-radius:99px;padding:7px 14px;font-size:14px;min-height:36px}
-.chips button:hover{border-color:var(--or);color:var(--or)}
+.chips button{transition:background .3s,color .3s,border-color .3s}
+@media(hover:hover){.chips button:hover{border-color:var(--or);color:var(--or)}}
+.chips button.on{background:var(--or);border-color:var(--or);color:#000;font-weight:500}
+.grp{scroll-margin-top:0}
+.chips{scroll-behavior:smooth}
 .grp{margin:18px 0 4px;font:400 34px/1 Sacramento;color:var(--or)}
 .it{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid #f0f0f0}
 .dot{width:14px;height:14px;border:1.5px solid currentColor;display:grid;place-items:center;border-radius:3px}
@@ -406,7 +410,7 @@ const qtyBox = (n,k) => `<div class="qty"><button data-q="-1" data-n="${esc(n)}"
 function renderList(){
   const t = q.value.trim().toLowerCase();
   const html = cats.map(c => { const rows = MENU[c].filter(d => !t || d[0].toLowerCase().includes(t) || c.toLowerCase().includes(t)); if(!rows.length) return '';
-    return `<h4 class="grp" id="g-${c.replace(/\W/g,'')}">${esc(c)}</h4>` + rows.map(d => { const k = cart.get(d[0])||0; return `<div class="it"><span class="dot ${d[2]?'v':'n'}" title="${d[2]?'veg':'non-veg'}"></span><b>${esc(d[0])}</b><span class="pr">${money(d[1])}</span>${k ? qtyBox(d[0],k) : `<button class="add" data-add="${esc(d[0])}" aria-label="Add ${esc(d[0])}">+</button>`}</div>`; }).join(''); }).join('');
+    return `<h4 class="grp" data-cat="${esc(c)}" id="g-${c.replace(/\W/g,'')}">${esc(c)}</h4>` + rows.map(d => { const k = cart.get(d[0])||0; return `<div class="it"><span class="dot ${d[2]?'v':'n'}" title="${d[2]?'veg':'non-veg'}"></span><b>${esc(d[0])}</b><span class="pr">${money(d[1])}</span>${k ? qtyBox(d[0],k) : `<button class="add" data-add="${esc(d[0])}" aria-label="Add ${esc(d[0])}">+</button>`}</div>`; }).join(''); }).join('');
   list.innerHTML = html || '<p class="none">Nothing matches that — try "naan", "paneer" or "chai".</p>';
 }
 function renderLines(){
@@ -423,14 +427,38 @@ function update(){
   renderList(); renderLines();
 }
 function setView(v){ drawer.dataset.view = v; $('#go').textContent = v === 'pick' ? 'review order →' : 'send order on WhatsApp ↗'; $('.dscroll').scrollTop = 0; }
-function openOrder(on){ drawer.classList.toggle('on',on); scrim.classList.toggle('on',on); drawer.setAttribute('aria-hidden',!on); lock(); if(lenis){ on ? lenis.stop() : (!book.classList.contains('on') && lenis.start()); } if(on){ toggleNav(false); setTimeout(() => q.focus({preventScroll:true}), 400); } }
+function openOrder(on){ drawer.classList.toggle('on',on); scrim.classList.toggle('on',on); drawer.setAttribute('aria-hidden',!on); lock(); if(lenis){ on ? lenis.stop() : (!book.classList.contains('on') && lenis.start()); } if(on){ toggleNav(false); activeCat = ''; spy(); if(matchMedia('(hover:hover)').matches) setTimeout(() => q.focus({preventScroll:true}), 400); } }
 document.addEventListener('click', e => {
   const o = e.target.closest('[data-order]'); if(o){ closeBook(); openOrder(true); return; }
   const a = e.target.closest('[data-add]'); if(a){ cart.set(a.dataset.add, (cart.get(a.dataset.add)||0)+1); update(); if(a.classList.contains('add-sig')){ a.textContent = '✓'; setTimeout(() => a.textContent = '+', 1200); } return; }
   const m = e.target.closest('[data-q]'); if(m){ cart.set(m.dataset.n, (cart.get(m.dataset.n)||0) + +m.dataset.q); update(); return; }
-  const j = e.target.closest('[data-jump]'); if(j){ q.value = ''; renderList(); const g = document.getElementById('g-' + j.dataset.jump.replace(/\W/g,'')); g && $('.dscroll').scrollTo({top: g.offsetTop - 110, behavior:'smooth'}); }
+  const j = e.target.closest('[data-jump]'); if(j){ if(q.value){ q.value = ''; renderList(); } jumpTo(j.dataset.jump); }
 });
-q.addEventListener('input', renderList);
+q.addEventListener('input', () => { renderList(); spy(); });
+/* category bar follows the scroll, like a delivery app */
+const ds = $('.dscroll'), chips = $('#chips'); let jumping = 0, activeCat = '';
+const headH = () => $('.search').offsetHeight;
+const relTop = el => el.getBoundingClientRect().top - ds.getBoundingClientRect().top + ds.scrollTop;
+function setActive(c){
+  if(c === activeCat) return; activeCat = c;
+  $$('#chips button').forEach(b => { const on = b.dataset.jump === c; b.classList.toggle('on', on); b.setAttribute('aria-current', on);
+    if(on) chips.scrollTo({left: b.offsetLeft - chips.offsetLeft - 8, behavior:'smooth'}); });
+}
+function spy(){
+  if(jumping) return;
+  const heads = $$('#list .grp'); if(!heads.length) return;
+  const line = ds.scrollTop + headH() + 12; let cur = heads[0].dataset.cat;
+  for(const h of heads){ if(relTop(h) <= line) cur = h.dataset.cat; else break; }
+  if(ds.scrollTop + ds.clientHeight >= ds.scrollHeight - 4) cur = heads[heads.length-1].dataset.cat;
+  setActive(cur);
+}
+function jumpTo(c){
+  const g = document.getElementById('g-' + c.replace(/\W/g,'')); if(!g) return;
+  setActive(c); clearTimeout(jumping);
+  jumping = setTimeout(() => { jumping = 0; spy(); }, 700);
+  ds.scrollTo({top: Math.max(0, relTop(g) - headH() - 4), behavior:'smooth'});
+}
+ds.addEventListener('scroll', spy, {passive:true});
 const isDel = () => document.querySelector('input[name=otype]:checked').value === 'delivery';
 const setType = () => { const d = isDel(); $('#adbox').hidden = !d; $('#ad').required = d; };
 $$('input[name=otype]').forEach(r => r.addEventListener('change', setType)); setType();
